@@ -1,0 +1,434 @@
+import { getDocument, GlobalWorkerOptions } from "./vendor/pdf.min.mjs";
+import { readImageText } from "./ocr.mjs";
+
+GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.mjs", import.meta.url).href;
+const notice = "https://azimpremjifoundation.org/what-we-do/education/azim-premji-scholarship/applications/";
+const guide = "https://azimpremjifoundation.org/wp-content/uploads/2025/09/Azim-Premji-Scholarship_Document-Guidelines_English.pdf";
+const source = (heading, page) => ({
+  notice: heading && notice + "#:~:text=" + encodeURIComponent(heading),
+  guide: guide + "#page=" + page,
+});
+
+const school = [
+  ["Applicant name", "applicant(?:'s)? name|student name|candidate name|name"],
+  ["School name", "school(?: name)?"],
+  ["Mode of education", "mode of education|mode of study"],
+  ["Serial number", "serial (?:number|no\\.?)"],
+  ["Roll number", "roll (?:number|no\\.?)"],
+  ["Year of passing", "year of passing|passing year"],
+];
+const admission = [
+  ["Applicant name", "applicant(?:'s)? name|student(?: name)?|name"],
+  ["College name", "college(?: name)?|institution(?: name)?"],
+  ["Degree name", "degree(?: name)?"],
+  ["Course name", "course(?: name)?"],
+  ["Year of study", "year of study|study year"],
+  ["Course start date", "course start date|start date"],
+  ["Issue date", "issue date|date of issue"],
+  ["Academic year", "academic year|academic session"],
+  ["Course type", "course type|programme type"],
+];
+const bank = [
+  ["Account holder’s name", "account holder(?:'s)? name|account name"],
+  ["Account number", "account (?:number|no\\.?)"],
+  ["IFSC", "ifsc(?: code)?"],
+  ["Branch details", "branch(?: name| details)?"],
+];
+
+const slots = [
+  { id: "photo", title: "Passport photograph", imageOnly: true, source: source("Passport Photograph", 1),
+    visual: "Confirm a recent 2 × 2 inch colour photo taken within six months, with a plain background and a clear front-facing view. Check for filters, obstructions, other people, and screenshot or selfie artifacts." },
+  { id: "signature", title: "Signature", imageOnly: true, source: source(null, 2),
+    visual: "Confirm this is a clear colour scan of the applicant’s signature on plain white paper. The linked document guide lists this upload separately." },
+  { id: "aadhaar", title: "Aadhaar front", source: source("AADHAAR Card", 2),
+    fields: [["Name", "name|applicant name"], ["Date of birth", "date of birth|dob"], ["Gender", "gender"]],
+    visual: "Confirm the original front is clear, in colour, and includes the applicant’s photo. Check for screenshots, photocopies, cropping, or edits." },
+  { id: "bank", title: "Bank proof", source: source("Bank Details", 4), fields: bank,
+    alternatives: ["Passbook first page", "Bank statement"],
+    visual: "Confirm the page is clear, original and unedited, and the account is an active savings account at a scheduled commercial bank. Confirm the permitted transaction limit in the document guide." },
+  ...[10, 12].map(grade => ({
+    id: "class" + grade, title: "Class " + grade + " marksheet", source: source("Class " + grade + " Marksheet", 2),
+    fields: school,
+    visual: "Confirm this is the front of the original, clear colour marksheet with the issuer’s seal or signature. Check for protection, screenshots, photocopies, printouts, crops, edits, or replacement documents.",
+  })),
+  { id: "admission", title: "College admission proof", source: source("College Admission Proof", 3), fields: admission,
+    alternatives: ["Tuition fee receipt", "Bonafide certificate"],
+    visual: "Confirm the document is on official letterhead and the issuing authority’s seal or signature is clearly visible. Inspect the original for edits, cropping, blur, or photocopy artifacts." },
+];
+
+const sampleFiles = {
+  photo: "packet-photo.jpg", signature: "packet-signature.jpg", aadhaar: "packet-aadhaar.pdf",
+  bank: "unreadable-scan.pdf", class10: "ocr-wrong-marksheet.jpg", class12: "packet-class12.pdf",
+  admission: "missing-year.pdf",
+};
+const labels = { pass: "Pass", fix: "Fix", review: "Review" };
+const cards = document.querySelector("#packet-slots");
+const summary = document.querySelector("#packet-status");
+const matchResults = document.querySelector("#packet-match");
+const demoFindings = document.querySelector("#demo-findings");
+const states = new Map();
+let packetVersion = 0;
+let demoMode = false;
+
+function updateDemoFindings() {
+  demoFindings.hidden = !demoMode;
+  demoFindings.replaceChildren();
+  if (!demoMode) return;
+  for (const id of ["class10", "admission", "bank"]) {
+    const state = states.get(id);
+    const relevant = state.checks?.find(check => check.title === {
+      class10: "Marksheet class", admission: "Academic year", bank: "Text recognition",
+    }[id]);
+    const item = element("li");
+    const link = element("a", state.slot.title);
+    link.href = "#document-" + id;
+    item.append(link, element("p", state.busy ? "Checking…" : relevant?.detail ?? "Choose a document to check."));
+    if (relevant) item.append(citation(state.slot.source.notice || state.slot.source.guide, "Official requirement"));
+    if (id === "admission" && relevant?.outcome === "fix") {
+      const replace = element("button", "Try the corrected receipt");
+      replace.type = "button";
+      replace.addEventListener("click", () => replaceReceipt(replace, state));
+      item.append(replace);
+    }
+    demoFindings.append(item);
+  }
+}
+
+async function sampleFile(name) {
+  const response = await fetch("./samples/" + name);
+  if (!response.ok) throw new Error("Sample unavailable");
+  return new File([await response.blob()], name);
+}
+
+async function replaceReceipt(button, state) {
+  const version = ++packetVersion;
+  button.disabled = true;
+  try {
+    const file = await sampleFile("corrected.pdf");
+    if (version !== packetVersion) return;
+    state.file = file;
+    state.select.value = "0";
+    state.card.focus();
+    await run(state);
+  } catch {
+    summary.textContent = "The corrected example could not be loaded.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function element(tag, value) {
+  const node = document.createElement(tag);
+  if (value) node.textContent = value;
+  return node;
+}
+
+function citation(url, label) {
+  const link = element("a", label);
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function render(state, checks) {
+  state.results.replaceChildren();
+  for (const { title, outcome, detail } of checks) {
+    const row = element("li");
+    const heading = element("strong");
+    const badge = element("span", labels[outcome]);
+    badge.className = "badge " + outcome;
+    heading.append(badge, title);
+    row.append(heading, element("p", detail));
+    if (state.slot.source.notice) row.append(citation(state.slot.source.notice, "Official notice"), " · ");
+    row.append(citation(state.slot.source.guide, "Official document guide"));
+    state.results.append(row);
+  }
+  state.checks = checks;
+  updateSummary();
+}
+
+function updateSummary() {
+  const all = [...states.values()].flatMap(state => state.checks ?? []);
+  const busy = [...states.values()].some(state => state.busy);
+  const fixes = all.filter(check => check.outcome === "fix").length;
+  const names = [...states.values()].filter(state => state.name);
+  const normalizedNames = new Set(names.map(state =>
+    state.name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim()));
+  const mismatch = normalizedNames.size > 1;
+  const reviews = all.filter(check => check.outcome === "review").length + Number(mismatch);
+  const files = [...states.values()].filter(state => state.file).length;
+  summary.textContent = busy ? "Checking packet…" :
+    files + " of " + slots.length + " documents selected · " + fixes + " to fix · " + reviews + " to review";
+  const row = element("li", mismatch ?
+    "Review differing applicant names in " + names.map(state => state.slot.title).join(", ") + ". Compare spelling and initials on the originals." :
+    names.length >= 2 ? "The extracted names agree across " + names.length + " readable documents. Inspect any remaining documents manually." :
+      "Add two readable documents to compare the applicant name.");
+  const sources = names.length >= 2 ? names.map(state => state.slot) : slots.filter(slot => slot.fields);
+  for (const slot of sources) {
+    row.append(element("br"), citation(slot.source.notice || slot.source.guide, "Official requirement · " + slot.title));
+  }
+  matchResults.replaceChildren(row);
+  updateDemoFindings();
+}
+
+const result = (title, outcome, detail) => ({ title, outcome, detail });
+
+function fileKind(data) {
+  if (new TextDecoder().decode(data.subarray(0, 5)) === "%PDF-") return "PDF";
+  if (data[0] === 255 && data[1] === 216 && data[2] === 255) return "JPEG";
+  if ([137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => data[index] === byte)) return "PNG";
+  return "Unknown";
+}
+
+async function recognizeRaster(canvas) {
+  try {
+    return await readImageText(canvas);
+  } catch {
+    return { text: "", scanned: true, unavailable: true };
+  }
+}
+
+async function readPdf(data, isCurrent) {
+  const task = getDocument({ data, isEvalSupported: false, useWasm: false,
+    standardFontDataUrl: new URL("./vendor/standard_fonts/", import.meta.url).href });
+  try {
+    const pdf = await task.promise;
+    const pages = [];
+    const pageLimit = Math.min(pdf.numPages, 12);
+    let scannedPages = 0;
+    for (let index = 1; index <= pageLimit && isCurrent(); index++) {
+      const page = await pdf.getPage(index);
+      const content = await page.getTextContent();
+      const text = content.items.map(item => (item.str ?? "") + (item.hasEOL ? "\n" : " ")).join("");
+      if (text.replace(/[^a-z]/gi, "").length >= 24) {
+        pages.push({ text, scanned: false });
+        continue;
+      }
+      if (++scannedPages > 6) {
+        pages.push({ text, scanned: true, limited: true });
+        continue;
+      }
+      const viewport = page.getViewport({ scale: 1 });
+      const scaled = page.getViewport({ scale: Math.min(3, 2400 / Math.max(viewport.width, viewport.height)) });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(scaled.width);
+      canvas.height = Math.ceil(scaled.height);
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport: scaled }).promise;
+      if (isCurrent()) pages.push(await recognizeRaster(canvas));
+    }
+    if (pdf.numPages > pageLimit) pages.push({ text: "", limited: true });
+    return pages;
+  } finally {
+    await task.destroy().catch(() => {});
+  }
+}
+
+function fieldValue(text, pattern) {
+  return text.match(new RegExp("(?:^|\\n)[ \\t]*(?:" + pattern + ")[ \\t]*:[ \\t]*([^\\n\\r]+)", "im"))?.[1].trim();
+}
+
+function hasField(text, pattern) {
+  return Boolean(fieldValue(text, pattern));
+}
+
+function textChecks(slot, pages, alternative, evidence) {
+  const text = pages.map(page => page.text).join("\n");
+  const scanned = pages.some(page => page.scanned);
+  const complete = pages.every(page => !page.limited && /[a-z]{3}/i.test(page.text));
+  const checks = [];
+  if (scanned || !complete) {
+    const detail = pages.some(page => page.limited) ? "The browser scan limit was reached. Inspect the remaining pages." :
+      pages.some(page => page.unavailable) ? "Local text recognition could not run for at least one page. Inspect the original." :
+        complete ? "Some text was recognized locally. Compare extracted results with the original." :
+          "At least one page or image yielded too little reliable text. Inspect it manually.";
+    checks.push(result("Text recognition", "review", detail));
+  }
+  if (!/[a-z]{3}/i.test(text)) return checks;
+
+  const fields = [...(slot.fields ?? [])];
+  if (slot.id === "admission" && alternative === 0) {
+    fields.push(["Serial number", "serial (?:number|no\\.?)"], ["Transaction date", "transaction date"]);
+  }
+  if (slot.id === "admission" && alternative === 1) fields.push(["Course duration", "course duration"]);
+  const found = [];
+  const unverified = [];
+  for (const [name, pattern] of fields) {
+    if (name === "Academic year") continue;
+    (hasField(text, pattern) ? found : unverified).push(name);
+    if (name === "Applicant name" || name === "Name" || name === "Account holder’s name") {
+      const value = fieldValue(text, pattern);
+      if (value && value.length >= 3 && /^[\p{L}\p{M} .'-]+$/u.test(value)) evidence.name = value;
+    }
+  }
+  if (found.length) checks.push(result("Labeled fields found", "pass", found.join(", ") + ". Verify the values against the original."));
+  if (unverified.length) checks.push(result("Fields to inspect", "review", unverified.join(", ") + ". Layouts and field labels vary."));
+
+  if (slot.id === "class10" || slot.id === "class12") {
+    const grade = text.match(/\bclass\s*(10|12)(?:th)?\s+(?:marksheet|marks card)\b/i)?.[1];
+    const expected = slot.id.slice(5);
+    const outcome = !grade ? "review" : grade === expected ? "pass" : "fix";
+    checks.push(result("Marksheet class", outcome, grade ? "Extracted a Class " + grade + " marksheet heading. This slot requires Class " + expected + "." :
+      "Confirm the class on the original marksheet."));
+  }
+
+  if (slot.id === "admission") {
+    const receipt = /\b(?:tuition|admission)\s+fee\s+receipt\b/i.test(text);
+    const certificate = /\bbona\s*fide\s+certificate\b/i.test(text);
+    const matches = alternative === 0 ? receipt : certificate;
+    checks.push(result("Proof type", matches ? "pass" : "review",
+      matches ? "Found a heading matching the selected proof type." : "Confirm the document matches the selected receipt or certificate type."));
+    const year = text.match(/\bacademic\s+(?:year|session)[ \t]*:?[ \t]*(20\d{2}\s*[-\u2013/]\s*(?:20\d{2}|\d{2}))(?!\d)/i)?.[1];
+    const missing = complete && !scanned && matches && !/\bacademic\s+(?:year|session)\b/i.test(text) &&
+      hasField(text, "college(?: name)?") && hasField(text, "issue date|date of issue");
+    checks.push(result("Academic year", year ? "pass" : missing ? "fix" : "review",
+      year ? "Found " + year + " in the PDF text. Confirm it against the original." :
+        missing ? "No academic-year field found in the receipt or certificate text. Check the original or request an updated copy." :
+          "The academic year could not be confirmed from the extracted text."));
+  }
+
+  return checks;
+}
+
+async function checkFile(slot, file, alternative, evidence, isCurrent) {
+  if (!file) return [result("Document required", "fix", "Choose a file for this slot.")];
+  const data = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  const kind = fileKind(data);
+  const allowed = ["JPEG", "PNG", ...(slot.imageOnly ? [] : ["PDF"])];
+  const formatOkay = allowed.includes(kind);
+  const sizeOkay = file.size >= 30000 && file.size <= 500000;
+  const checks = [
+    result("File format", formatOkay ? "pass" : "fix", (kind === "Unknown" ? "Unrecognized file format" : "Detected " + kind) +
+      ". This slot accepts " + allowed.join(", ") + "."),
+    result("File size", sizeOkay ? "pass" : "fix", (file.size / 1000).toFixed(1) + " KB. Published range: 30 to 500 KB."),
+  ];
+  if (!formatOkay || file.size > 500000) return checks;
+
+  if (kind === "PDF") {
+    try {
+      checks.push(...textChecks(slot, await readPdf(new Uint8Array(await file.arrayBuffer()), isCurrent), alternative, evidence));
+    } catch (error) {
+      const locked = error.name === "PasswordException";
+      const disallowsPassword = ["class10", "class12", "admission"].includes(slot.id);
+      checks.push(result("PDF readability", locked && disallowsPassword ? "fix" : "review",
+        locked ? "This PDF requires a password. Obtain an accessible copy." : "The PDF could not be read. Try another copy."));
+      return checks;
+    }
+  } else {
+    try {
+      const image = await createImageBitmap(file);
+      const canvas = document.createElement("canvas");
+      if (!slot.imageOnly && isCurrent()) {
+        const scale = Math.min(2, 2400 / Math.max(image.width, image.height));
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      }
+      image.close();
+      if (slot.imageOnly) checks.push(result("Image readability", "pass", "The image opens in this browser."));
+      else if (isCurrent()) checks.push(...textChecks(slot, [await recognizeRaster(canvas)], alternative, evidence));
+    } catch {
+      checks.push(result("Image readability", "fix", "The browser could not open this image. Use another scan or photo."));
+      return checks;
+    }
+  }
+  checks.push(result("Visual and original-document review", "review", slot.visual));
+  if (slot.id === "bank" && alternative === 0) {
+    checks.push(result("Passbook first page", "review", "Confirm this is the first page and the required banking details are legible. Use the statement alternative when the notice calls for it."));
+  }
+  if (slot.id === "bank" && alternative === 1) {
+    checks.push(result("Statement period and attestation", "review", "Confirm the statement covers the last month and is an attested, bank-issued scan."));
+  }
+  return checks;
+}
+
+async function run(state) {
+  const revision = ++state.revision;
+  state.busy = Boolean(state.file);
+  state.filename.textContent = state.file?.name ?? "";
+  state.results.replaceChildren();
+  state.checks = [];
+  state.name = "";
+  updateSummary();
+  let checks;
+  const evidence = {};
+  try {
+    checks = await checkFile(state.slot, state.file, Number(state.select?.value ?? 0), evidence,
+      () => revision === state.revision);
+  } catch {
+    checks = [result("Document review", "review", "The browser could not check this file. Try another copy.")];
+  }
+  if (revision !== state.revision) return;
+  state.busy = false;
+  state.name = evidence.name;
+  render(state, checks);
+}
+
+for (const slot of slots) {
+  const card = element("section");
+  card.className = "packet-card";
+  card.id = "document-" + slot.id;
+  card.tabIndex = -1;
+  card.dataset.slot = slot.id;
+  const input = element("input");
+  input.type = "file";
+  input.accept = slot.imageOnly ? ".jpg,.jpeg,.png" : ".pdf,.jpg,.jpeg,.png";
+  const upload = element("label", "Choose file ");
+  upload.append(input);
+  const filename = element("p");
+  filename.className = "note file-name";
+  const results = element("ul");
+  const state = { slot, card, input, filename, results, revision: 0 };
+  states.set(slot.id, state);
+  card.append(element("h3", slot.title));
+  if (slot.alternatives) {
+    const select = element("select");
+    slot.alternatives.forEach((choice, index) => select.add(new Option(choice, index)));
+    const type = element("label", "Document type ");
+    type.append(select);
+    card.append(type);
+    state.select = select;
+    select.addEventListener("change", () => run(state));
+  }
+  card.append(upload, filename, results);
+  cards.append(card);
+  input.addEventListener("change", () => {
+    if (!input.files.length) return;
+    packetVersion++;
+    state.file = input.files[0];
+    input.value = "";
+    run(state);
+  });
+  run(state);
+}
+
+document.querySelector("#packet-clear").addEventListener("click", () => {
+  packetVersion++;
+  demoMode = false;
+  for (const state of states.values()) {
+    state.file = null;
+    if (state.select) state.select.value = "0";
+    run(state);
+  }
+});
+
+document.querySelector("#packet-sample").addEventListener("click", async () => {
+  const version = ++packetVersion;
+  const button = document.querySelector("#packet-sample");
+  button.disabled = true;
+  try {
+    const files = await Promise.all(slots.map(slot => sampleFile(sampleFiles[slot.id])));
+    if (version !== packetVersion) return;
+    demoMode = true;
+    let index = 0;
+    for (const state of states.values()) {
+      state.file = files[index++];
+      if (state.select) state.select.value = "0";
+      run(state);
+    }
+  } catch {
+    if (version === packetVersion) summary.textContent = "The sample packet could not be loaded. You can still choose your own files.";
+  } finally {
+    button.disabled = false;
+  }
+});
