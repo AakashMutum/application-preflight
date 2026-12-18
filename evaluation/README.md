@@ -2,6 +2,8 @@
 
 Measure whether applicants catch more issues with Application Preflight than with the official instructions alone.
 
+Both packets were replayed in Edge and each produced all four expected findings. That is a fixture check. The participant study is pending.
+
 ## Run a session
 
 1. Recruit at least two participants. Use anonymous IDs and the supplied fictional packets only. Give each person both conditions, one packet per condition. Keep the [facilitator key](KEY.md) out of view.

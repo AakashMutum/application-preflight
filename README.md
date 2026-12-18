@@ -12,6 +12,8 @@ Choose **Run judge demo** to load all seven document slots. The demo includes a 
 
 [Judge guide](JUDGES.md) · [Baseline protocol and synthetic packets](evaluation/README.md)
 
+The review layout draws on the grouped statuses and clear correction actions in the [GOV.UK task list](https://design-system.service.gov.uk/components/task-list/) and [Primer ActionList](https://primer.style/product/components/action-list/guidelines/).
+
 The document guide adds a signature upload and specifies image formats for photographs and signatures. Each result links to the relevant source. The checker reads file signatures, applies the published size range using decimal KB, and looks for labeled fields in document images and PDFs. It uses the PDF text layer when available, with English OCR for image files and PDF pages with little text. OCR runs in a local worker and uses only bundled assets. The checker can report differing applicant names across readable documents. Inspect the original before correcting names, since initials and OCR errors can account for differences.
 
 For a quick OCR test, load the fictional packet and replace one file:
