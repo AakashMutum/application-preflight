@@ -1,5 +1,6 @@
 import { getDocument, GlobalWorkerOptions } from "./vendor/pdf.min.mjs";
 import { readImageText } from "./ocr.mjs";
+import { academicYear, admissionType, fieldValue, imageDimensions, marksheetGrades, pdfText } from "./document-rules.mjs";
 
 GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.mjs", import.meta.url).href;
 const notice = "https://azimpremjifoundation.org/what-we-do/education/azim-premji-scholarship/applications/";
@@ -67,14 +68,31 @@ const summary = document.querySelector("#packet-status");
 const matchResults = document.querySelector("#packet-match");
 const demoFindings = document.querySelector("#demo-findings");
 const states = new Map();
+const receiptDemo = document.querySelector("#receipt-demo");
+receiptDemo.addEventListener("toggle", async () => {
+  if (!receiptDemo.open) return;
+  try {
+    await import("./app.mjs");
+  } catch {
+    document.querySelector("#status").textContent = "The receipt examples could not start. Try refreshing the page.";
+  }
+}, { once: true });
 let packetVersion = 0;
 let demoMode = false;
+let demoSnapshot = "";
 
 function updateDemoFindings() {
   demoFindings.hidden = !demoMode;
+  const ids = ["class10", "admission", "bank"];
+  const snapshot = demoMode ? JSON.stringify(ids.map(id => {
+    const { busy, checks } = states.get(id);
+    return [busy, checks];
+  })) : "";
+  if (demoSnapshot === snapshot) return;
+  demoSnapshot = snapshot;
   demoFindings.replaceChildren();
   if (!demoMode) return;
-  for (const id of ["class10", "admission", "bank"]) {
+  for (const id of ids) {
     const state = states.get(id);
     const relevant = state.checks?.find(check => check.title === {
       class10: "Marksheet class", admission: "Academic year", bank: "Text recognition",
@@ -153,17 +171,35 @@ function updateSummary() {
   const busy = [...states.values()].some(state => state.busy);
   const fixes = all.filter(check => check.outcome === "fix").length;
   const names = [...states.values()].filter(state => state.name);
-  const normalizedNames = new Set(names.map(state =>
-    state.name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim()));
-  const mismatch = normalizedNames.size > 1;
+  const nameGroups = new Map();
+  for (const state of names) {
+    const normalized = state.name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+    if (!nameGroups.has(normalized)) nameGroups.set(normalized, []);
+    nameGroups.get(normalized).push(state);
+  }
+  const mismatch = nameGroups.size > 1;
   const reviews = all.filter(check => check.outcome === "review").length + Number(mismatch);
   const files = [...states.values()].filter(state => state.file).length;
   summary.textContent = busy ? "Checking packet…" :
     files + " of " + slots.length + " documents selected · " + fixes + " to fix · " + reviews + " to review";
   const row = element("li", mismatch ?
-    "Review differing applicant names in " + names.map(state => state.slot.title).join(", ") + ". Compare spelling and initials on the originals." :
+    "Review differing applicant names. Documents listed together have matching extracted spelling. Compare spelling and initials on the originals." :
     names.length >= 2 ? "The extracted names agree across " + names.length + " readable documents. Inspect any remaining documents manually." :
       "Add two readable documents to compare the applicant name.");
+  if (mismatch) {
+    const groups = element("ol");
+    for (const documents of nameGroups.values()) {
+      const item = element("li");
+      for (const [index, state] of documents.entries()) {
+        if (index) item.append(", ");
+        const link = element("a", state.slot.title);
+        link.href = "#" + state.card.id;
+        item.append(link);
+      }
+      groups.append(item);
+    }
+    row.append(groups);
+  }
   const sources = names.length >= 2 ? names.map(state => state.slot) : slots.filter(slot => slot.fields);
   for (const slot of sources) {
     row.append(element("br"), citation(slot.source.notice || slot.source.guide, "Official requirement · " + slot.title));
@@ -181,18 +217,20 @@ function fileKind(data) {
   return "Unknown";
 }
 
-async function recognizeRaster(canvas) {
+async function recognizeRaster(canvas, isCurrent) {
   try {
-    return await readImageText(canvas);
+    return await readImageText(canvas, isCurrent);
   } catch {
     return { text: "", scanned: true, unavailable: true };
   }
 }
 
 async function readPdf(data, isCurrent) {
-  const task = getDocument({ data, isEvalSupported: false, useWasm: false,
+  const task = getDocument({ data, isEvalSupported: false, enableXfa: false, useWasm: false, maxImageSize: 16000000,
     standardFontDataUrl: new URL("./vendor/standard_fonts/", import.meta.url).href });
+  let timer;
   try {
+    timer = setTimeout(() => { task.destroy().catch(() => {}); }, 120000);
     const pdf = await task.promise;
     const pages = [];
     const pageLimit = Math.min(pdf.numPages, 12);
@@ -200,7 +238,7 @@ async function readPdf(data, isCurrent) {
     for (let index = 1; index <= pageLimit && isCurrent(); index++) {
       const page = await pdf.getPage(index);
       const content = await page.getTextContent();
-      const text = content.items.map(item => (item.str ?? "") + (item.hasEOL ? "\n" : " ")).join("");
+      const text = pdfText(content);
       if (text.replace(/[^a-z]/gi, "").length >= 24) {
         pages.push({ text, scanned: false });
         continue;
@@ -215,17 +253,14 @@ async function readPdf(data, isCurrent) {
       canvas.width = Math.ceil(scaled.width);
       canvas.height = Math.ceil(scaled.height);
       await page.render({ canvasContext: canvas.getContext("2d"), viewport: scaled }).promise;
-      if (isCurrent()) pages.push(await recognizeRaster(canvas));
+      if (isCurrent()) pages.push(await recognizeRaster(canvas, isCurrent));
     }
     if (pdf.numPages > pageLimit) pages.push({ text: "", limited: true });
     return pages;
   } finally {
+    clearTimeout(timer);
     await task.destroy().catch(() => {});
   }
-}
-
-function fieldValue(text, pattern) {
-  return text.match(new RegExp("(?:^|\\n)[ \\t]*(?:" + pattern + ")[ \\t]*:[ \\t]*([^\\n\\r]+)", "im"))?.[1].trim();
 }
 
 function hasField(text, pattern) {
@@ -265,24 +300,25 @@ function textChecks(slot, pages, alternative, evidence) {
   if (unverified.length) checks.push(result("Fields to inspect", "review", unverified.join(", ") + ". Layouts and field labels vary."));
 
   if (slot.id === "class10" || slot.id === "class12") {
-    const grade = text.match(/\bclass\s*(10|12)(?:th)?\s+(?:marksheet|marks card)\b/i)?.[1];
+    const grades = marksheetGrades(text);
+    const grade = grades.length === 1 ? grades[0] : undefined;
     const expected = slot.id.slice(5);
     const outcome = !grade ? "review" : grade === expected ? "pass" : "fix";
     checks.push(result("Marksheet class", outcome, grade ? "Extracted a Class " + grade + " marksheet heading. This slot requires Class " + expected + "." :
-      "Confirm the class on the original marksheet."));
+      grades.length > 1 ? "Found more than one class heading. Confirm the class on the original marksheet." :
+        "Confirm the class on the original marksheet."));
   }
 
   if (slot.id === "admission") {
-    const receipt = /\b(?:tuition|admission)\s+fee\s+receipt\b/i.test(text);
-    const certificate = /\bbona\s*fide\s+certificate\b/i.test(text);
-    const matches = alternative === 0 ? receipt : certificate;
+    const matches = admissionType(text) === alternative;
     checks.push(result("Proof type", matches ? "pass" : "review",
       matches ? "Found a heading matching the selected proof type." : "Confirm the document matches the selected receipt or certificate type."));
-    const year = text.match(/\bacademic\s+(?:year|session)[ \t]*:?[ \t]*(20\d{2}\s*[-\u2013/]\s*(?:20\d{2}|\d{2}))(?!\d)/i)?.[1];
-    const missing = complete && !scanned && matches && !/\bacademic\s+(?:year|session)\b/i.test(text) &&
+    const detectedYear = academicYear(text);
+    const year = matches ? detectedYear.value : undefined;
+    const missing = complete && !scanned && matches && !detectedYear.mentioned &&
       hasField(text, "college(?: name)?") && hasField(text, "issue date|date of issue");
     checks.push(result("Academic year", year ? "pass" : missing ? "fix" : "review",
-      year ? "Found " + year + " in the PDF text. Confirm it against the original." :
+      year ? "Found " + year + " in the document text. Confirm it against the original." :
         missing ? "No academic-year field found in the receipt or certificate text. Check the original or request an updated copy." :
           "The academic year could not be confirmed from the extracted text."));
   }
@@ -316,6 +352,11 @@ async function checkFile(slot, file, alternative, evidence, isCurrent) {
     }
   } else {
     try {
+      const dimensions = imageDimensions(new Uint8Array(await file.arrayBuffer()), kind);
+      if (!dimensions?.every(value => value > 0) || dimensions[0] * dimensions[1] > 16000000) {
+        checks.push(result("Image readability", "review", "The browser could not check the image dimensions safely. Inspect the original or try a smaller copy."));
+        return checks;
+      }
       const image = await createImageBitmap(file);
       const canvas = document.createElement("canvas");
       if (!slot.imageOnly && isCurrent()) {
@@ -326,7 +367,7 @@ async function checkFile(slot, file, alternative, evidence, isCurrent) {
       }
       image.close();
       if (slot.imageOnly) checks.push(result("Image readability", "pass", "The image opens in this browser."));
-      else if (isCurrent()) checks.push(...textChecks(slot, [await recognizeRaster(canvas)], alternative, evidence));
+      else if (isCurrent()) checks.push(...textChecks(slot, [await recognizeRaster(canvas, isCurrent)], alternative, evidence));
     } catch {
       checks.push(result("Image readability", "fix", "The browser could not open this image. Use another scan or photo."));
       return checks;
@@ -346,6 +387,7 @@ async function run(state) {
   const revision = ++state.revision;
   state.busy = Boolean(state.file);
   state.filename.textContent = state.file?.name ?? "";
+  if (state.remove) state.remove.hidden = !state.file;
   state.results.replaceChildren();
   state.checks = [];
   state.name = "";
@@ -372,6 +414,7 @@ for (const slot of slots) {
   card.dataset.slot = slot.id;
   const input = element("input");
   input.type = "file";
+  input.setAttribute("aria-label", "Choose file for " + slot.title);
   input.accept = slot.imageOnly ? ".jpg,.jpeg,.png" : ".pdf,.jpg,.jpeg,.png";
   const upload = element("label", "Choose file ");
   upload.append(input);
@@ -383,6 +426,7 @@ for (const slot of slots) {
   card.append(element("h3", slot.title));
   if (slot.alternatives) {
     const select = element("select");
+    select.setAttribute("aria-label", slot.title + " type");
     slot.alternatives.forEach((choice, index) => select.add(new Option(choice, index)));
     const type = element("label", "Document type ");
     type.append(select);
@@ -392,6 +436,18 @@ for (const slot of slots) {
   }
   card.append(upload, filename, results);
   cards.append(card);
+  const remove = element("button", "Remove file");
+  remove.type = "button";
+  remove.hidden = true;
+  remove.setAttribute("aria-label", "Remove " + slot.title + " file");
+  remove.addEventListener("click", () => {
+    packetVersion++;
+    state.file = null;
+    run(state);
+    input.focus();
+  });
+  state.remove = remove;
+  card.insertBefore(remove, results);
   input.addEventListener("change", () => {
     if (!input.files.length) return;
     packetVersion++;
@@ -416,6 +472,7 @@ document.querySelector("#packet-sample").addEventListener("click", async () => {
   const version = ++packetVersion;
   const button = document.querySelector("#packet-sample");
   button.disabled = true;
+  summary.textContent = "Loading fictional files…";
   try {
     const files = await Promise.all(slots.map(slot => sampleFile(sampleFiles[slot.id])));
     if (version !== packetVersion) return;

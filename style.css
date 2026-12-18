@@ -51,6 +51,11 @@ button.primary:hover { background: #153626; }
 .packet-overview li button { margin-top: 6px; font-size: .88rem; }
 .packet-card { scroll-margin-top: 16px; }
 #packet-match { margin-top: 10px; }
+#packet-match ol { margin: 8px 0; padding-left: 22px; }
+#packet-match ol li { border-top: 0; padding: 3px 0; }
+.file-name:not(:empty) { margin-bottom: 8px; }
+.packet-card > button { font-size: .85rem; padding: 5px 9px; margin-bottom: 8px; }
+.packet-card:target { outline: 2px solid #257967; outline-offset: 2px; }
 @media (max-width: 720px) {
   .packet-overview ul:not([hidden]) { grid-template-columns: 1fr; gap: 4px; }
 }

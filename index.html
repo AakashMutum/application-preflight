@@ -6,7 +6,6 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Application Preflight</title>
 <link rel="stylesheet" href="style.css">
-<script type="module" src="app.mjs"></script>
 <script type="module" src="packet.mjs"></script>
 <script defer src="vendor/ocr/tesseract.min.js"></script>
 </head>
@@ -25,6 +24,8 @@
 <section class="packet" aria-labelledby="packet-title">
 <h2 id="packet-title">New application packet</h2>
 <p>Choose a file for each document. Text recognition runs on this device. Unclear results go to manual review.</p>
+<p class="note">This checker covers the 2026 cohort's document requirements. The Foundation page lists different academic sessions in its eligibility section and FAQ 2. Confirm eligibility with the Foundation. <a href="https://azimpremjifoundation.org/what-we-do/education/azim-premji-scholarship/applications/#:~:text=Who%20is%20eligible" target="_blank" rel="noopener noreferrer">Official eligibility FAQ</a></p>
+<noscript>Enable JavaScript to check files locally in this browser.</noscript>
 <div class="samples">
 <button type="button" id="packet-clear">Clear packet</button>
 </div>

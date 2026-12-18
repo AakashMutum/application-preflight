@@ -35,5 +35,7 @@ The packet checker uses conservative confidence limits for scan text and checks 
 
 The original receipt examples use the PDF text layer. Use the packet checker for OCR. All sample documents are fictional.
 
-PDF.js 5.4.149 is bundled with its license in `vendor`. Its standard fonts carry their accompanying licenses. The packet OCR uses Tesseract.js 6.0.1, Tesseract.js Core 6.0.0, and the English 4.0.0 best integer data package. Their notices are in `vendor/ocr`. The scholarship rules belong to the Foundation. This demo is independent of the Foundation.
+Run `node --test` to check field parsing, conflicting headings and years, and image-header handling. Use [the judge guide](JUDGES.md) for the browser checks.
+
+PDF.js 6.5.438 is bundled with its license in `vendor`. Its standard fonts carry their accompanying licenses. The packet OCR uses Tesseract.js 6.0.1, Tesseract.js Core 6.0.0, and the English 4.0.0 best integer data package. Their notices are in `vendor/ocr`. The scholarship rules belong to the Foundation. This demo is independent of the Foundation.
 

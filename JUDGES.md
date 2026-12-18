@@ -12,6 +12,8 @@ Application Preflight checks documents for the Azim Premji Scholarship before an
 
 To run from source, use Node.js 20 or newer and run `node serve.mjs`. Open [the local site](http://127.0.0.1:4173). No package install or API key is needed.
 
+Run `node --test` to replay the document-rule regression tests. The tests cover ambiguous names and headings, malformed or conflicting years, and image dimensions.
+
 ## What to inspect
 
 | Claim | Evidence |
@@ -24,5 +26,5 @@ To run from source, use Node.js 20 or newer and run `node serve.mjs`. Open [the 
 
 ## Scope
 
-The checker supports the new-application packet for one scholarship. It can verify file properties and select text signals. Visual quality, authenticity, seals, and eligibility need human review. English OCR is confidence-gated and bounded to six scanned pages per PDF. The baseline protocol is ready to run. Participant results have not been collected.
+The checker supports the new-application packet for one scholarship. It can verify file properties and select text signals from supported layouts. Visual quality, authenticity, seals, and eligibility need human review. English OCR is confidence-gated and bounded to six scanned pages per PDF. The official page gives different academic sessions in its eligibility section and FAQ 2. The tool checks whether a readable academic year is printed and leaves eligibility to the Foundation. The baseline protocol is ready to run. Participant results have not been collected.
 

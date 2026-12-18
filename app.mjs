@@ -1,4 +1,5 @@
 import { getDocument, GlobalWorkerOptions } from "./vendor/pdf.min.mjs";
+import { academicYear, admissionType, fieldValue, pdfText } from "./document-rules.mjs";
 
 GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.mjs", import.meta.url).href;
 
@@ -74,40 +75,42 @@ async function inspect(file, selected = "") {
     task = getDocument({
       data,
       isEvalSupported: false,
+      enableXfa: false,
+      maxImageSize: 16000000,
       useWasm: false,
       standardFontDataUrl: new URL("./vendor/standard_fonts/", import.meta.url).href,
     });
     const pdf = await task.promise;
     const firstPage = await pdf.getPage(1);
     const pageText = [];
-    for (let number = 1; number <= pdf.numPages; number++) {
+    const pageLimit = Math.min(pdf.numPages, 12);
+    for (let number = 1; number <= pageLimit && current === runId; number++) {
       const page = number === 1 ? firstPage : await pdf.getPage(number);
       const content = await page.getTextContent();
-      pageText.push(content.items.map(item => item.str ?? "").join(" "));
+      pageText.push(pdfText(content));
     }
 
     if (current !== runId) return;
-    const readable = pageText.every(value => /[a-z]{3}/i.test(value));
+    const readable = pdf.numPages === pageLimit && pageText.every(value => /[a-z]{3}/i.test(value));
     const text = pageText.join("\n");
-    const receipt = /\btuition\s+fee\s+receipt\b/i.test(text);
-    const yearLabel = /\bacademic\s+year\b/i.test(text);
-    const year = text.match(/\bacademic\s+year\s*[:\-]?\s*(20\d{2}\s*[-\u2013/]\s*(?:20\d{2}|\d{2}))(?!\d)/i)?.[1];
+    const receipt = admissionType(text) === 0;
+    const year = academicYear(text);
     const recognizable = readable && receipt;
 
     addCheck("Receipt text", recognizable ? "pass" : "review",
       recognizable ? "Found extractable text and a tuition fee receipt heading. Review the original for visual clarity." :
-        "This checker could not confirm readable receipt text on every page. Inspect the PDF or obtain a clearer copy.",
+        "This checker could not confirm readable receipt text on every page. Inspect the PDF or try the packet checker for scanned documents.",
       "Official notice · Clear admission proof", proof);
 
     let yearOutcome = "review";
     let yearMessage = "The academic year could not be checked from extractable receipt text.";
-    if (recognizable && year) {
+    if (recognizable && year.value) {
       yearOutcome = "pass";
-      yearMessage = "Found academic year " + year + " in the receipt text.";
-    } else if (recognizable && !yearLabel && /\bcollege\b/i.test(text) && /\bissue\s+date\b/i.test(text)) {
+      yearMessage = "Found academic year " + year.value + " in the receipt text.";
+    } else if (recognizable && !year.mentioned && fieldValue(text, "college(?: name)?") && fieldValue(text, "issue date|date of issue")) {
       yearOutcome = "fix";
       yearMessage = "No academic-year field was found in the extracted receipt text. Ask for a receipt that clearly states it.";
-    } else if (recognizable && yearLabel) {
+    } else if (recognizable && year.mentioned) {
       yearMessage = "The field label is present, but its value could not be verified. Inspect the receipt.";
     }
 
@@ -116,7 +119,8 @@ async function inspect(file, selected = "") {
       yearOutcome === "review" ? "Manual review needed" : "Passed the demo checks";
 
     const canvas = document.createElement("canvas");
-    const viewport = firstPage.getViewport({ scale: 1.5 });
+    const originalViewport = firstPage.getViewport({ scale: 1 });
+    const viewport = firstPage.getViewport({ scale: Math.min(1.5, 1800 / Math.max(originalViewport.width, originalViewport.height)) });
     canvas.width = Math.ceil(viewport.width);
     canvas.height = Math.ceil(viewport.height);
     try {
