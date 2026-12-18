@@ -1,1 +1,9 @@
-participant_id,condition_order,condition,packet,seconds,hit_time_cap,wrong_class_found,name_mismatch_found,academic_year_found,unreadable_scan_found,false_flags,notes
+participant_id,round,round_code,condition,packet,seconds,hit_time_cap,findings_text_reference,notes
+P01,1,R41,manual,A,,,,
+P01,2,R18,checker,B,,,,
+P02,1,R63,checker,A,,,,
+P02,2,R25,manual,B,,,,
+P03,1,R57,manual,B,,,,
+P03,2,R32,checker,A,,,,
+P04,1,R74,checker,B,,,,
+P04,2,R86,manual,A,,,,
