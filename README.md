@@ -12,7 +12,7 @@ Choose **Run judge demo** to load all seven document slots. The demo includes a 
 
 Select **See document evidence** on a class or academic-year finding to see the extracted line and its page. The page preview opens locally on request. When no reliable OCR line is available, the evidence panel identifies the check that could not be verified. A document heading shown for context is labeled separately from a matching line.
 
-[Judge guide](JUDGES.md) · [Baseline protocol and synthetic packets](evaluation/README.md)
+[Judge guide](JUDGES.md) · [Baseline protocol and synthetic packets](evaluation/README.md) · [Accessibility verification](docs/accessibility.md)
 
 The review layout draws on the grouped statuses and clear correction actions in the [GOV.UK task list](https://design-system.service.gov.uk/components/task-list/) and [Primer ActionList](https://primer.style/product/components/action-list/guidelines/).
 

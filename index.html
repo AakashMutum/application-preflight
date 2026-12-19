@@ -22,16 +22,16 @@
 <p class="note">Seven fictional files in the demo. Your own files stay in this browser.</p>
 </header>
 <section class="packet" aria-labelledby="packet-title">
-<h2 id="packet-title">New application packet</h2>
+<h2 id="packet-title" tabindex="-1">New application packet</h2>
 <p>Choose a file for each document. Text recognition runs on this device. Unclear results go to manual review.</p>
 <p class="note">This checker covers the 2026 cohort's document requirements. The Foundation page lists different academic sessions in its eligibility section and FAQ 2. Confirm eligibility with the Foundation. <a href="https://azimpremjifoundation.org/what-we-do/education/azim-premji-scholarship/applications/#:~:text=Who%20is%20eligible" target="_blank" rel="noopener noreferrer">Official eligibility FAQ</a></p>
 <noscript>Enable JavaScript to check files locally in this browser.</noscript>
-<div class="samples">
-<button type="button" id="packet-clear">Clear packet</button>
-</div>
 <div class="packet-overview">
-<p id="packet-status" role="status"></p>
+<p id="packet-status" role="status" tabindex="-1"></p>
 <ul id="demo-findings" hidden></ul>
+</div>
+<div class="samples packet-actions">
+<button type="button" id="packet-clear">Clear packet</button>
 </div>
 <div id="packet-slots" class="packet-grid"></div>
 <section class="packet-card" aria-labelledby="match-title">
@@ -52,15 +52,15 @@
 <p class="note">Sample receipts are fictional. Your file stays in this browser.</p>
 </section>
 <section class="workspace" aria-label="Receipt and checks">
-<div class="preview">
-<h2>Receipt preview</h2>
-<p id="filename" class="note"></p>
-<canvas id="preview" hidden aria-label="First page of the selected receipt"></canvas>
-</div>
 <div class="results">
 <h2>Receipt checks</h2>
 <p id="status" role="status" aria-live="polite"></p>
 <ul id="checks"></ul>
+</div>
+<div class="preview">
+<h2>Receipt preview</h2>
+<p id="filename" class="note"></p>
+<canvas id="preview" hidden role="img" aria-label="First page of the selected receipt"></canvas>
 </div>
 </section>
 <p class="note">This demo checks the PDF and academic-year field on a tuition fee receipt. Review the remaining requirements before applying.</p>

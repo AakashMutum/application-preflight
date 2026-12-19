@@ -70,6 +70,8 @@ const cards = document.querySelector("#packet-slots");
 const summary = document.querySelector("#packet-status");
 const matchResults = document.querySelector("#packet-match");
 const demoFindings = document.querySelector("#demo-findings");
+const sampleButton = document.querySelector("#packet-sample");
+const demoIds = ["class10", "admission", "bank"];
 const states = new Map();
 const receiptDemo = document.querySelector("#receipt-demo");
 receiptDemo.addEventListener("toggle", async () => {
@@ -82,36 +84,43 @@ receiptDemo.addEventListener("toggle", async () => {
 }, { once: true });
 let packetVersion = 0;
 let demoMode = false;
-let demoSnapshot = "";
+let sampleLoading = false;
+
+function setStatus(message) {
+  if (summary.textContent !== message) summary.textContent = message;
+}
 
 function updateDemoFindings() {
   demoFindings.hidden = !demoMode;
-  const ids = ["class10", "admission", "bank"];
-  const snapshot = demoMode ? JSON.stringify(ids.map(id => {
-    const { busy, checks } = states.get(id);
-    return [busy, checks];
-  })) : "";
-  if (demoSnapshot === snapshot) return;
-  demoSnapshot = snapshot;
-  demoFindings.replaceChildren();
-  if (!demoMode) return;
-  for (const id of ids) {
+  if (!demoMode) {
+    demoFindings.replaceChildren();
+    return;
+  }
+  for (const id of demoIds) {
     const state = states.get(id);
     const relevant = state.checks?.find(check => check.title === {
       class10: "Marksheet class", admission: "Academic year", bank: "Text recognition",
     }[id]);
+    const snapshot = JSON.stringify([state.busy, relevant?.detail, !!relevant?.evidence]);
+    const previous = document.querySelector("#judge-finding-" + id);
+    if (previous?.dataset.snapshot === snapshot) continue;
     const item = element("li");
+    item.id = "judge-finding-" + id;
+    item.dataset.snapshot = snapshot;
     const link = element("a", state.slot.title);
     link.href = "#document-" + id;
     item.append(link, element("p", state.busy ? "Checking…" : relevant?.detail ?? "Choose a document to check."));
-    if (relevant) item.append(citation(state.slot.source.notice || state.slot.source.guide, "Official requirement"));
+    if (relevant) item.append(citation(state.slot.source.notice || state.slot.source.guide, "Official requirement", state.slot.title));
     if (relevant?.evidence) {
       const see = element("a", "See document evidence");
       see.className = "demo-evidence-link";
       see.href = "#evidence-" + id;
-      see.addEventListener("click", () => {
+      see.setAttribute("aria-label", "See document evidence for " + state.slot.title);
+      see.addEventListener("click", event => {
         const disclosure = document.querySelector(see.getAttribute("href"));
-        if (disclosure) disclosure.open = true;
+        if (!disclosure) return;
+        event.preventDefault();
+        openEvidence(disclosure);
       });
       item.append(see);
     }
@@ -121,8 +130,20 @@ function updateDemoFindings() {
       replace.addEventListener("click", () => replaceReceipt(replace, state));
       item.append(replace);
     }
-    demoFindings.append(item);
+    if (previous) {
+      const previousLink = document.activeElement;
+      const restore = previous.contains(previousLink);
+      previous.replaceWith(item);
+      if (restore) (item.querySelector(".demo-evidence-link") || link).focus();
+    } else {
+      demoFindings.append(item);
+    }
   }
+}
+
+function openEvidence(panel) {
+  panel.open = true;
+  panel.querySelector("summary").focus();
 }
 
 async function sampleFile(name) {
@@ -132,19 +153,26 @@ async function sampleFile(name) {
 }
 
 async function replaceReceipt(button, state) {
+  if (button.getAttribute("aria-disabled") === "true") return;
   const version = ++packetVersion;
-  button.disabled = true;
+  button.setAttribute("aria-disabled", "true");
+  setStatus("Loading the corrected receipt…");
   try {
     const file = await sampleFile("corrected.pdf");
     if (version !== packetVersion) return;
+    const moveFocus = document.activeElement === button;
     state.file = file;
     state.select.value = "0";
-    state.card.focus();
+    if (moveFocus) state.card.focus();
     await run(state);
+    if (moveFocus && document.activeElement === state.card) {
+      const evidence = state.results.querySelector(".finding-evidence");
+      if (evidence) openEvidence(evidence);
+    }
   } catch {
-    summary.textContent = "The corrected example could not be loaded.";
+    if (version === packetVersion) setStatus("The corrected example could not be loaded.");
   } finally {
-    button.disabled = false;
+    button.removeAttribute("aria-disabled");
   }
 }
 
@@ -154,11 +182,12 @@ function element(tag, value) {
   return node;
 }
 
-function citation(url, label) {
+function citation(url, label, context) {
   const link = element("a", label);
   link.href = url;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
+  if (context) link.setAttribute("aria-label", label + " for " + context);
   return link;
 }
 
@@ -166,7 +195,8 @@ function evidencePanel(state, finding) {
   const panel = element("details");
   panel.className = "finding-evidence";
   panel.id = "evidence-" + state.slot.id;
-  panel.append(element("summary", "Document evidence"));
+  const heading = element("summary", "Document evidence for " + state.slot.title);
+  panel.append(heading);
   if (finding.note) panel.append(element("p", finding.note));
 
   for (const page of finding.pages) {
@@ -181,30 +211,44 @@ function evidencePanel(state, finding) {
     const preview = element("details");
     preview.className = "page-preview";
     preview.append(element("summary", page.image ? "Open original image" : "Open page " + page.number));
+    const status = element("p");
+    status.setAttribute("role", "status");
     const output = element("div");
-    preview.append(output);
+    preview.append(status, output);
     const file = state.file;
     const revision = state.revision;
     let attempt = 0;
     preview.addEventListener("toggle", async () => {
       const request = ++attempt;
       output.replaceChildren();
+      status.textContent = "";
       if (!preview.open) return;
-      const status = element("p", "Opening local preview…");
-      status.setAttribute("role", "status");
-      output.append(status);
+      status.textContent = "Opening local preview…";
       try {
         const canvas = await renderEvidencePage(file, page);
         if (request !== attempt || revision !== state.revision) return;
         canvas.setAttribute("role", "img");
         canvas.setAttribute("aria-label", page.image ? "Original document image" : "Original document page " + page.number);
         output.replaceChildren(canvas);
+        status.textContent = "Preview loaded.";
       } catch {
         if (request === attempt && revision === state.revision) status.textContent = "Preview unavailable. Open the original file on your device.";
       }
     });
     section.append(preview);
     panel.append(section);
+  }
+  if (demoMode && demoIds.includes(state.slot.id)) {
+    const back = element("a", "Back to demo findings");
+    back.className = "evidence-back";
+    back.href = "#judge-finding-" + state.slot.id;
+    back.addEventListener("click", event => {
+      const link = demoFindings.querySelector(back.getAttribute("href") + " .demo-evidence-link");
+      if (!link) return;
+      event.preventDefault();
+      link.focus();
+    });
+    panel.append(back);
   }
   return panel;
 }
@@ -218,8 +262,9 @@ function render(state, checks) {
     badge.className = "badge " + outcome;
     heading.append(badge, title);
     row.append(heading, element("p", detail));
-    if (state.slot.source.notice) row.append(citation(state.slot.source.notice, "Official notice"), " · ");
-    row.append(citation(state.slot.source.guide, "Official document guide"));
+    const context = state.slot.title + ", " + title;
+    if (state.slot.source.notice) row.append(citation(state.slot.source.notice, "Official notice", context), " · ");
+    row.append(citation(state.slot.source.guide, "Official document guide", context));
     if (evidence) row.append(evidencePanel(state, evidence));
     state.results.append(row);
   }
@@ -241,8 +286,8 @@ function updateSummary() {
   const mismatch = nameGroups.size > 1;
   const reviews = all.filter(check => check.outcome === "review").length + Number(mismatch);
   const files = [...states.values()].filter(state => state.file).length;
-  summary.textContent = busy ? "Checking packet…" :
-    files + " of " + slots.length + " documents selected · " + fixes + " to fix · " + reviews + " to review";
+  setStatus(busy ? "Checking packet…" :
+    files + " of " + slots.length + " documents selected · " + fixes + " to fix · " + reviews + " to review");
   const row = element("li", mismatch ?
     "Review differing applicant names. Documents listed together have matching extracted spelling. Compare spelling and initials on the originals." :
     names.length >= 2 ? "The extracted names agree across " + names.length + " readable documents. Inspect any remaining documents manually." :
@@ -589,24 +634,29 @@ document.querySelector("#packet-clear").addEventListener("click", () => {
   }
 });
 
-document.querySelector("#packet-sample").addEventListener("click", async () => {
+sampleButton.addEventListener("click", async () => {
+  if (sampleLoading) return;
   const version = ++packetVersion;
-  const button = document.querySelector("#packet-sample");
-  button.disabled = true;
-  summary.textContent = "Loading fictional files…";
+  sampleLoading = true;
+  sampleButton.setAttribute("aria-disabled", "true");
+  setStatus("Loading fictional files…");
   try {
     const files = await Promise.all(slots.map(slot => sampleFile(sampleFiles[slot.id])));
     if (version !== packetVersion) return;
     demoMode = true;
     let index = 0;
+    const checks = [];
     for (const state of states.values()) {
       state.file = files[index++];
       if (state.select) state.select.value = "0";
-      run(state);
+      checks.push(run(state));
     }
+    await Promise.all(checks);
+    if (version === packetVersion && document.activeElement === sampleButton) summary.focus();
   } catch {
-    if (version === packetVersion) summary.textContent = "The sample packet could not be loaded. You can still choose your own files.";
+    if (version === packetVersion) setStatus("The sample packet could not be loaded. You can still choose your own files.");
   } finally {
-    button.disabled = false;
+    sampleLoading = false;
+    sampleButton.removeAttribute("aria-disabled");
   }
 });
