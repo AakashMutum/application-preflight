@@ -1,42 +1,106 @@
+<p align="center">
+  <img src="docs/screenshots/banner.png" alt="Application Preflight. Browser-based scholarship document checks with a preview of the judge demo." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://aakashmutum.github.io/application-preflight/"><b>Open the live demo</b></a>
+  &nbsp;·&nbsp; <a href="JUDGES.md">Judge walkthrough</a>
+  &nbsp;·&nbsp; <a href="docs/ARCHITECTURE.md">Architecture</a>
+  &nbsp;·&nbsp; <a href="evaluation/README.md">Baseline study</a>
+</p>
+
 # Application Preflight
 
-Check the new-application document packet for the 2026 cohort against the [Azim Premji Scholarship notice](https://azimpremjifoundation.org/what-we-do/education/azim-premji-scholarship/applications/) and its [linked English document guide](https://azimpremjifoundation.org/wp-content/uploads/2025/09/Azim-Premji-Scholarship_Document-Guidelines_English.pdf).
+A scholarship packet can contain seven files and still have the wrong marksheet, an incomplete receipt, or a scan nobody can read. Application Preflight checks the new-application packet for the Azim Premji Scholarship's 2026 cohort before submission. It runs in the browser and links each result to the Foundation's [application notice](https://azimpremjifoundation.org/what-we-do/education/azim-premji-scholarship/applications/) or [document guide](https://azimpremjifoundation.org/wp-content/uploads/2025/09/Azim-Premji-Scholarship_Document-Guidelines_English.pdf).
 
-## Quick start
+## Try it in a minute
 
-Run `node serve.mjs` from this directory with Node.js 20 or newer, then open [the demo](http://127.0.0.1:4173) in a current browser. The server only serves static assets. The browser reads and processes the PDFs locally through PDF.js. No account, package install, or API key is needed. The official source links open the Foundation website when clicked.
+1. Open the [live site](https://aakashmutum.github.io/application-preflight/) and choose **Run judge demo**. It loads seven fictional files.
+2. Open **See document evidence** under **Class 10 marksheet**. The OCR excerpt shows a Class 12 heading. Open the image to inspect page 1.
+3. Open the **College admission proof** evidence. The tuition receipt is missing its academic year. Choose **Try the corrected receipt** and inspect the line that clears the finding.
+4. Read the **Bank proof** result. The scan has too little reliable text, so the checker asks for manual review.
 
-## Try the packet
+![Judge summary with the wrong-class marksheet, missing academic year and unreadable bank scan](docs/screenshots/packet-review.png)
 
-Choose **Run judge demo** to load all seven document slots. The demo includes a wrong-class marksheet, a receipt missing its academic year, and an unreadable bank scan. Choose **Try the corrected receipt** to replay the admission check with the field present.
+## What it checks
 
-Select **See document evidence** on a class or academic-year finding to see the extracted line and its page. The page preview opens locally on request. When no reliable OCR line is available, the evidence panel identifies the check that could not be verified. A document heading shown for context is labeled separately from a matching line.
-
-[Judge guide](JUDGES.md) · [Baseline protocol and synthetic packets](evaluation/README.md) · [Accessibility verification](docs/accessibility.md)
-
-The review layout draws on the grouped statuses and clear correction actions in the [GOV.UK task list](https://design-system.service.gov.uk/components/task-list/) and [Primer ActionList](https://primer.style/product/components/action-list/guidelines/).
-
-The document guide adds a signature upload and specifies image formats for photographs and signatures. Each result links to the relevant source. The checker reads file signatures, applies the published size range using decimal KB, and looks for labeled fields in document images and PDFs. It uses the PDF text layer when available, with English OCR for image files and PDF pages with little text. OCR runs in a local worker and uses only bundled assets. The checker can report differing applicant names across readable documents. Inspect the original before correcting names, since initials and OCR errors can account for differences.
-
-For a quick OCR test, load the fictional packet and replace one file:
-
-- `samples/ocr-receipt.pdf` in College admission proof should find academic year 2026-27.
-- `samples/ocr-receipt-missing.pdf` in College admission proof should send the academic year to review.
-- `samples/ocr-wrong-marksheet.jpg` in Class 10 should flag the Class 12 heading and surface a differing applicant name.
-- `samples/unreadable-scan.pdf` in College admission proof should report insufficient reliable text.
-
-The packet checker uses conservative confidence limits for scan text and checks up to 12 pages per PDF, with OCR on at most six pages. Photographs, signatures, stamps, authenticity, statement recency and attestation remain manual checks. The app does not verify eligibility, submit applications, or store document contents between visits.
-
-## Original receipt examples
-
-| Fixture | Expected result |
+| Feature | What you can do |
 | --- | --- |
-| Missing academic year | Fix required. PDF and receipt text are readable, but no academic-year field was found. |
-| Corrected receipt | Passes the demo checks. The checker finds the academic-year value in the PDF text. |
-| Unreadable scan | Manual review. The PDF contains a raster image and yields no usable text. |
+| **Seven document slots** | Check a photo, signature, Aadhaar front, bank proof, Class 10 and Class 12 marksheets, and admission proof. The bank and admission slots offer the alternatives listed in the guide. |
+| **File checks** | Check the detected file type and published 30 to 500 KB size range. Photo and signature slots require an image. PDF, JPEG and PNG are supported where permitted. |
+| **Text and scans** | Use a PDF's text layer where available. The browser runs English OCR on raster files and PDF pages with little text. Low-confidence lines go to review. |
+| **Packet consistency** | Flag an explicit wrong-class heading, inspect the academic-year field and group documents by their extracted applicant name. Name differences prompt a review of spelling and initials. |
+| **Evidence and citations** | Open the exact class or year excerpt with its page number and extraction method. Compare it with a local preview of the original and open the source requirement. |
+| **Keyboard and touch** | Move from demo findings to evidence and back, replace the receipt, and clear the packet. [Replay the accessibility checks](docs/accessibility.md). |
 
-The original receipt examples use the PDF text layer. Use the packet checker for OCR. All sample documents are fictional.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/marksheet-evidence.png" alt="Class 12 heading extracted by OCR with the original synthetic image open" width="460"></td>
+    <td width="50%"><img src="docs/screenshots/receipt-evidence.png" alt="Page 1 of the corrected receipt with the exact academic-year line in the PDF text layer" width="460"></td>
+  </tr>
+  <tr>
+    <td>OCR evidence for the wrong-class finding</td>
+    <td>PDF evidence after replacing the receipt</td>
+  </tr>
+</table>
 
-Run `node --test` to check field parsing, conflicting headings and years, and image-header handling. Use [the judge guide](JUDGES.md) for the browser checks.
+[See the same review on mobile](docs/screenshots/mobile-review.png). All screenshots use bundled fictional files.
 
-PDF.js 6.5.438 is bundled with its license in `vendor`. Its standard fonts carry their accompanying licenses. The packet OCR uses Tesseract.js 6.0.1, Tesseract.js Core 6.0.0, and the English 4.0.0 best integer data package. Their notices are in `vendor/ocr`. The scholarship rules belong to the Foundation. This demo is independent of the Foundation.
+## What has been verified
+
+| Check | Evidence |
+| --- | --- |
+| Document rules | Eight regression tests cover ambiguous labels, conflicting headings and years, image headers, and page evidence. Run `node --test`. [Rule tests](tests/document-rules.test.mjs) |
+| Browser flow | Judge demo, evidence previews, receipt correction, and reset verified in Firefox desktop, Firefox at 360 px, and Edge Pixel 7 emulation. [Accessibility verification](docs/accessibility.md) |
+| Baseline packets | Two independently generated seven-document packs were replayed in Edge. Packet A's class heading went to review, while Packet B's wrong class was detected. [Fixture verification](evaluation/VERIFICATION.md) |
+| Human comparison | The four-person study is ready to run. No participant results have been collected. [Protocol and scoring sheets](evaluation/README.md) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Input["Local documents"] --> Intake["File type and size"]
+    Intake --> Extract["PDF text or local OCR worker"]
+    Extract --> Rules["Document and packet rules"]
+    Rules --> Findings["Pass, Fix or Review"]
+    Findings --> Evidence["Exact line and page preview"]
+    Findings --> Source["Official requirement link"]
+```
+
+The static host delivers the site and OCR assets. The browser reads the selected documents, tracks the packet in memory and builds the results locally. A citation opens the Foundation site only when followed. See the [processing, privacy and replacement maps](docs/ARCHITECTURE.md).
+
+## Run from source
+
+Use Node.js 20 or newer and a current browser.
+
+```sh
+git clone https://github.com/AakashMutum/application-preflight.git
+cd application-preflight
+node --test
+node serve.mjs
+```
+
+Open [http://127.0.0.1:4173](http://127.0.0.1:4173). Runtime libraries are bundled. No installation step, account or API key is needed. Set `PREFLIGHT_PORT` to use a different local port.
+
+## Project structure
+
+```text
+index.html, style.css    Static entry point and responsive layout
+packet.mjs              Packet checks, browser state, evidence and actions
+document-rules.mjs      Text rules, image headers and page excerpts
+ocr.mjs                 Local OCR worker and timeouts
+app.mjs                 Original standalone receipt examples
+samples/                Fictional judge-demo and OCR fixtures
+docs/                   Architecture, accessibility and screenshots
+evaluation/             Independent packets, study protocol and blank scores
+tests/                  Document rule regression tests
+vendor/                 PDF and OCR runtime assets with their notices
+```
+
+## Scope and sources
+
+The checker covers selected requirements for one scholarship cohort. Image authenticity, seal and signature validity, bank statement recency and eligibility require human review. The Foundation's eligibility section and FAQ 2 give different academic sessions. A readable year establishes what the document says. Confirm eligibility with the Foundation before submitting.
+
+OCR is limited to English and six scanned pages per PDF, within a 12-page inspection limit. The checker keeps no packet after reload. The [judge guide](JUDGES.md) documents how to reproduce the supported outcomes and where manual review matters.
+
+The review layout draws on the [GOV.UK task list](https://design-system.service.gov.uk/components/task-list/) and [Primer ActionList](https://primer.style/product/components/action-list/guidelines/). See the [third-party notices](THIRD-PARTY-NOTICES.md) for bundled components.
