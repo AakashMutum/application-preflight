@@ -1,4 +1,6 @@
 const yearLabel = /\bacademic\s+(?:year|session)\b/i;
+const receiptHeading = /^(?:tuition|admission)\s+fee\s+receipt[.: ]*$/i;
+const certificateHeading = /^bona\s*fide\s+certificate[.: ]*$/i;
 
 function lines(text) {
   return text.normalize("NFKC").split(/\r?\n/).map(line => line.trim());
@@ -16,22 +18,32 @@ export function fieldValue(text, pattern) {
 }
 
 export function marksheetGrades(text) {
-  return [...new Set(lines(text).flatMap(line => {
-    const grade = line.match(/^class\s*(10|12)(?:th)?\s+(?:marks?\s*sheet|marks card)\b[.: ]*$/i)?.[1];
-    return grade ? [grade] : [];
-  }))];
+  return [...new Set(lines(text).map(marksheetHeading).filter(Boolean))];
+}
+
+export function marksheetHeading(line) {
+  return line.normalize("NFKC").trim().match(/^class\s*(10|12)(?:th)?\s+(?:marks?\s*sheet|marks card)\b[.: ]*$/i)?.[1];
+}
+
+export function isAdmissionHeading(line) {
+  const heading = line.normalize("NFKC").trim();
+  return receiptHeading.test(heading) || certificateHeading.test(heading);
+}
+
+export function isAcademicYearLine(line) {
+  return /^academic\s+(?:year|session)\b/i.test(line.normalize("NFKC").trim());
 }
 
 export function admissionType(text) {
   const headings = lines(text);
-  const receipt = headings.some(line => /^(?:tuition|admission)\s+fee\s+receipt[.: ]*$/i.test(line));
-  const certificate = headings.some(line => /^bona\s*fide\s+certificate[.: ]*$/i.test(line));
+  const receipt = headings.some(line => receiptHeading.test(line));
+  const certificate = headings.some(line => certificateHeading.test(line));
   if (receipt === certificate) return undefined;
   return receipt ? 0 : 1;
 }
 
 export function academicYear(text) {
-  const entries = lines(text).filter(line => /^academic\s+(?:year|session)\b/i.test(line));
+  const entries = lines(text).filter(isAcademicYearLine);
   const years = entries.map(line => {
     const match = line.match(/^academic\s+(?:year|session)\s*:?\s*(20\d{2})\s*[-\u2013/]\s*(20\d{2}|\d{2})$/i);
     if (!match) return undefined;
@@ -44,6 +56,26 @@ export function academicYear(text) {
     value: distinct.size === 1 ? years[0] : undefined,
     mentioned: yearLabel.test(text),
   };
+}
+
+export function evidencePages(pages, matches, context) {
+  const inspected = pages.filter(page => page.number && !page.limited);
+  const excerpts = inspected.map(page => ({
+    number: page.number,
+    image: page.image,
+    scanned: page.scanned,
+    lines: page.text.split(/\r?\n/).map(line => line.trim()).filter(matches),
+  })).filter(page => page.lines.length);
+  if (excerpts.length) return { pages: excerpts, matched: true };
+  const readableHeading = context && inspected.find(page =>
+    page.text.split(/\r?\n/).some(context));
+  const first = readableHeading || inspected[0];
+  return { pages: first ? [{
+    number: first.number,
+    image: first.image,
+    scanned: first.scanned,
+    lines: readableHeading ? first.text.split(/\r?\n/).map(line => line.trim()).filter(context) : [],
+  }] : [], matched: false };
 }
 
 export function imageDimensions(data, kind) {

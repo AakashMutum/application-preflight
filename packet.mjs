@@ -1,6 +1,9 @@
 import { getDocument, GlobalWorkerOptions } from "./vendor/pdf.min.mjs";
 import { readImageText } from "./ocr.mjs";
-import { academicYear, admissionType, fieldValue, imageDimensions, marksheetGrades, pdfText } from "./document-rules.mjs";
+import {
+  academicYear, admissionType, evidencePages, fieldValue, imageDimensions,
+  isAcademicYearLine, isAdmissionHeading, marksheetGrades, marksheetHeading, pdfText,
+} from "./document-rules.mjs";
 
 GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.mjs", import.meta.url).href;
 const notice = "https://azimpremjifoundation.org/what-we-do/education/azim-premji-scholarship/applications/";
@@ -102,6 +105,16 @@ function updateDemoFindings() {
     link.href = "#document-" + id;
     item.append(link, element("p", state.busy ? "Checking…" : relevant?.detail ?? "Choose a document to check."));
     if (relevant) item.append(citation(state.slot.source.notice || state.slot.source.guide, "Official requirement"));
+    if (relevant?.evidence) {
+      const see = element("a", "See document evidence");
+      see.className = "demo-evidence-link";
+      see.href = "#evidence-" + id;
+      see.addEventListener("click", () => {
+        const disclosure = document.querySelector(see.getAttribute("href"));
+        if (disclosure) disclosure.open = true;
+      });
+      item.append(see);
+    }
     if (id === "admission" && relevant?.outcome === "fix") {
       const replace = element("button", "Try the corrected receipt");
       replace.type = "button";
@@ -149,9 +162,56 @@ function citation(url, label) {
   return link;
 }
 
+function evidencePanel(state, finding) {
+  const panel = element("details");
+  panel.className = "finding-evidence";
+  panel.id = "evidence-" + state.slot.id;
+  panel.append(element("summary", "Document evidence"));
+  if (finding.note) panel.append(element("p", finding.note));
+
+  for (const page of finding.pages) {
+    const section = element("div");
+    const location = page.image ? "Image · Page 1" : "Page " + page.number;
+    const method = page.scanned ? "OCR" : "PDF text layer";
+    section.append(element("strong", location + " · " + method));
+    if (!finding.matched && page.lines.length) {
+      section.append(element("p", "Document heading for context"));
+    }
+    for (const line of page.lines) section.append(element("blockquote", line));
+    const preview = element("details");
+    preview.className = "page-preview";
+    preview.append(element("summary", page.image ? "Open original image" : "Open page " + page.number));
+    const output = element("div");
+    preview.append(output);
+    const file = state.file;
+    const revision = state.revision;
+    let attempt = 0;
+    preview.addEventListener("toggle", async () => {
+      const request = ++attempt;
+      output.replaceChildren();
+      if (!preview.open) return;
+      const status = element("p", "Opening local preview…");
+      status.setAttribute("role", "status");
+      output.append(status);
+      try {
+        const canvas = await renderEvidencePage(file, page);
+        if (request !== attempt || revision !== state.revision) return;
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", page.image ? "Original document image" : "Original document page " + page.number);
+        output.replaceChildren(canvas);
+      } catch {
+        if (request === attempt && revision === state.revision) status.textContent = "Preview unavailable. Open the original file on your device.";
+      }
+    });
+    section.append(preview);
+    panel.append(section);
+  }
+  return panel;
+}
+
 function render(state, checks) {
   state.results.replaceChildren();
-  for (const { title, outcome, detail } of checks) {
+  for (const { title, outcome, detail, evidence } of checks) {
     const row = element("li");
     const heading = element("strong");
     const badge = element("span", labels[outcome]);
@@ -160,6 +220,7 @@ function render(state, checks) {
     row.append(heading, element("p", detail));
     if (state.slot.source.notice) row.append(citation(state.slot.source.notice, "Official notice"), " · ");
     row.append(citation(state.slot.source.guide, "Official document guide"));
+    if (evidence) row.append(evidencePanel(state, evidence));
     state.results.append(row);
   }
   state.checks = checks;
@@ -225,9 +286,48 @@ async function recognizeRaster(canvas, isCurrent) {
   }
 }
 
-async function readPdf(data, isCurrent) {
-  const task = getDocument({ data, isEvalSupported: false, enableXfa: false, useWasm: false, maxImageSize: 16000000,
+function openPdf(data) {
+  return getDocument({ data, isEvalSupported: false, enableXfa: false, useWasm: false, maxImageSize: 16000000,
     standardFontDataUrl: new URL("./vendor/standard_fonts/", import.meta.url).href });
+}
+
+async function renderPdfPage(page, maximum, maximumScale) {
+  const viewport = page.getViewport({ scale: 1 });
+  const scaled = page.getViewport({ scale: Math.min(maximumScale, maximum / Math.max(viewport.width, viewport.height)) });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.ceil(scaled.width));
+  canvas.height = Math.max(1, Math.ceil(scaled.height));
+  await page.render({ canvasContext: canvas.getContext("2d"), viewport: scaled }).promise;
+  return canvas;
+}
+
+async function renderEvidencePage(file, page) {
+  if (page.image) {
+    const image = await createImageBitmap(file);
+    try {
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 1500 / Math.max(image.width, image.height));
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas;
+    } finally {
+      image.close();
+    }
+  }
+  const task = openPdf(new Uint8Array(await file.arrayBuffer()));
+  const timer = setTimeout(() => { task.destroy().catch(() => {}); }, 15000);
+  try {
+    const pdf = await task.promise;
+    return await renderPdfPage(await pdf.getPage(page.number), 1500, 2);
+  } finally {
+    clearTimeout(timer);
+    await task.destroy().catch(() => {});
+  }
+}
+
+async function readPdf(data, isCurrent) {
+  const task = openPdf(data);
   let timer;
   try {
     timer = setTimeout(() => { task.destroy().catch(() => {}); }, 120000);
@@ -240,20 +340,15 @@ async function readPdf(data, isCurrent) {
       const content = await page.getTextContent();
       const text = pdfText(content);
       if (text.replace(/[^a-z]/gi, "").length >= 24) {
-        pages.push({ text, scanned: false });
+        pages.push({ text, number: index, scanned: false });
         continue;
       }
       if (++scannedPages > 6) {
-        pages.push({ text, scanned: true, limited: true });
+        pages.push({ text, number: index, scanned: true, limited: true });
         continue;
       }
-      const viewport = page.getViewport({ scale: 1 });
-      const scaled = page.getViewport({ scale: Math.min(3, 2400 / Math.max(viewport.width, viewport.height)) });
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.ceil(scaled.width);
-      canvas.height = Math.ceil(scaled.height);
-      await page.render({ canvasContext: canvas.getContext("2d"), viewport: scaled }).promise;
-      if (isCurrent()) pages.push(await recognizeRaster(canvas, isCurrent));
+      const canvas = await renderPdfPage(page, 2400, 3);
+      if (isCurrent()) pages.push({ ...await recognizeRaster(canvas, isCurrent), number: index });
     }
     if (pdf.numPages > pageLimit) pages.push({ text: "", limited: true });
     return pages;
@@ -265,6 +360,22 @@ async function readPdf(data, isCurrent) {
 
 function hasField(text, pattern) {
   return Boolean(fieldValue(text, pattern));
+}
+
+function findingEvidence(pages, matches, field, context) {
+  const evidence = evidencePages(pages, matches, context);
+  const scanned = pages.some(page => page.scanned);
+  let note = "";
+  if (!evidence.matched) {
+    note = pages.some(page => page.unavailable) ?
+      "OCR was unavailable for part of this document. No " + field + " could be verified." :
+      scanned ? "OCR could not verify a " + field + ". The original may still contain it." :
+        "No " + field + " was found in the available PDF text. Check the original.";
+  } else if (evidence.pages.some(page => page.scanned)) {
+    note = "This line came from OCR. Compare it with the original before acting.";
+  }
+  if (pages.some(page => page.limited)) note += (note ? " " : "") + "The browser could only check part of this document.";
+  return { ...evidence, note };
 }
 
 function textChecks(slot, pages, alternative, evidence) {
@@ -279,8 +390,6 @@ function textChecks(slot, pages, alternative, evidence) {
           "At least one page or image yielded too little reliable text. Inspect it manually.";
     checks.push(result("Text recognition", "review", detail));
   }
-  if (!/[a-z]{3}/i.test(text)) return checks;
-
   const fields = [...(slot.fields ?? [])];
   if (slot.id === "admission" && alternative === 0) {
     fields.push(["Serial number", "serial (?:number|no\\.?)"], ["Transaction date", "transaction date"]);
@@ -304,9 +413,11 @@ function textChecks(slot, pages, alternative, evidence) {
     const grade = grades.length === 1 ? grades[0] : undefined;
     const expected = slot.id.slice(5);
     const outcome = !grade ? "review" : grade === expected ? "pass" : "fix";
-    checks.push(result("Marksheet class", outcome, grade ? "Extracted a Class " + grade + " marksheet heading. This slot requires Class " + expected + "." :
+    const check = result("Marksheet class", outcome, grade ? "Extracted a Class " + grade + " marksheet heading. This slot requires Class " + expected + "." :
       grades.length > 1 ? "Found more than one class heading. Confirm the class on the original marksheet." :
-        "Confirm the class on the original marksheet."));
+        "Confirm the class on the original marksheet.");
+    check.evidence = findingEvidence(pages, marksheetHeading, "class heading");
+    checks.push(check);
   }
 
   if (slot.id === "admission") {
@@ -317,10 +428,18 @@ function textChecks(slot, pages, alternative, evidence) {
     const year = matches ? detectedYear.value : undefined;
     const missing = complete && !scanned && matches && !detectedYear.mentioned &&
       hasField(text, "college(?: name)?") && hasField(text, "issue date|date of issue");
-    checks.push(result("Academic year", year ? "pass" : missing ? "fix" : "review",
+    const check = result("Academic year", year ? "pass" : missing ? "fix" : "review",
       year ? "Found " + year + " in the document text. Confirm it against the original." :
         missing ? "No academic-year field found in the receipt or certificate text. Check the original or request an updated copy." :
-          "The academic year could not be confirmed from the extracted text."));
+          "The academic year could not be confirmed from the extracted text.");
+    check.evidence = findingEvidence(pages, isAcademicYearLine, "academic-year line", isAdmissionHeading);
+    const values = new Set(check.evidence.matched ? check.evidence.pages.flatMap(page =>
+      page.lines.map(line => academicYear(line).value).filter(Boolean)) : []);
+    if (values.size > 1) {
+      check.evidence.note = ["The extracted lines contain different academic years. Check both values on the original.", check.evidence.note]
+        .filter(Boolean).join(" ");
+    }
+    checks.push(check);
   }
 
   return checks;
@@ -367,7 +486,9 @@ async function checkFile(slot, file, alternative, evidence, isCurrent) {
       }
       image.close();
       if (slot.imageOnly) checks.push(result("Image readability", "pass", "The image opens in this browser."));
-      else if (isCurrent()) checks.push(...textChecks(slot, [await recognizeRaster(canvas, isCurrent)], alternative, evidence));
+      else if (isCurrent()) checks.push(...textChecks(slot, [{
+        ...await recognizeRaster(canvas, isCurrent), number: 1, image: true,
+      }], alternative, evidence));
     } catch {
       checks.push(result("Image readability", "fix", "The browser could not open this image. Use another scan or photo."));
       return checks;

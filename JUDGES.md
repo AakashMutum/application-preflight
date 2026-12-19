@@ -5,9 +5,9 @@ Application Preflight checks documents for the Azim Premji Scholarship before an
 ## Reproduce the demo
 
 1. Open the site and select **Run judge demo**. Wait for **7 of 7 documents selected**.
-2. Open **Class 10 marksheet**. The uploaded image is labeled Class 12. The tool flags the wrong class and prompts you to review a differing name across documents.
-3. Open **College admission proof**. The receipt text contains no academic year. Follow **Official notice** to the admission-proof requirements.
-4. Select **Try the corrected receipt**. The academic-year check now finds 2026-27. The other findings still apply.
+2. Under **Class 10 marksheet**, select **See document evidence**. The OCR excerpt shows the Class 12 heading on page 1. Open the original image to inspect it. The tool also prompts you to review a differing name across documents.
+3. Under **College admission proof**, open the evidence. The original receipt has no academic-year line. The heading is shown for context. Follow **Official notice** to the admission-proof requirements.
+4. Select **Try the corrected receipt** and reopen its evidence. The academic-year check now quotes the line on page 1. The other findings still apply.
 5. Open **Bank proof**. The scan yields too little reliable text. The tool asks for a human review.
 
 To run from source, use Node.js 20 or newer and run `node serve.mjs`. Open [the local site](http://127.0.0.1:4173). No package install or API key is needed.
@@ -27,4 +27,3 @@ Run `node --test` to replay the document-rule regression tests. The tests cover 
 ## Scope
 
 The checker supports the new-application packet for one scholarship. It can verify file properties and select text signals from supported layouts. Visual quality, authenticity, seals, and eligibility need human review. English OCR is confidence-gated and bounded to six scanned pages per PDF. The official page gives different academic sessions in its eligibility section and FAQ 2. The tool checks whether a readable academic year is printed and leaves eligibility to the Foundation. The baseline protocol is ready to run. Participant results have not been collected.
-

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { academicYear, admissionType, fieldValue, imageDimensions, marksheetGrades } from "../document-rules.mjs";
+import {
+  academicYear, admissionType, evidencePages, fieldValue, imageDimensions,
+  isAcademicYearLine, isAdmissionHeading, marksheetGrades, marksheetHeading,
+} from "../document-rules.mjs";
 
 test("use one labeled field and treat blanks or conflicting values as unknown", () => {
   assert.equal(fieldValue("Name: Mira Sample\n", "name"), "Mira Sample");
@@ -43,4 +46,38 @@ test("inspect decoded dimensions from image headers and handle short headers", (
   view.setUint32(16, 4001);
   view.setUint32(20, 4001);
   assert.deepEqual(imageDimensions(png, "PNG"), [4001, 4001]);
+});
+
+test("retain exact excerpts, page numbers, and extraction method", () => {
+  const pages = [
+    { text: "Identity details", number: 1 },
+    { text: "CLASS 12 Marksheet\nRoll number: 412", number: 2, scanned: true },
+    { text: "Class 10 Marks Card", number: 3, limited: true },
+  ];
+  assert.deepEqual(evidencePages(pages, marksheetHeading), {
+    matched: true,
+    pages: [{ number: 2, image: undefined, scanned: true, lines: ["CLASS 12 Marksheet"] }],
+  });
+});
+
+test("show an admission heading as context without treating it as an academic year", () => {
+  const pages = [{ text: "Tuition Fee Receipt\nPrevious academic term 2025-26", number: 1 }];
+  assert.deepEqual(evidencePages(pages, isAcademicYearLine, isAdmissionHeading), {
+    matched: false,
+    pages: [{ number: 1, image: undefined, scanned: undefined, lines: ["Tuition Fee Receipt"] }],
+  });
+  const unreadable = evidencePages([{ text: "", number: 1, scanned: true }], isAcademicYearLine);
+  assert.equal(unreadable.matched, false);
+  assert.deepEqual(unreadable.pages[0].lines, []);
+});
+
+test("keep contradictory academic-year lines on their real pages", () => {
+  const evidence = evidencePages([
+    { text: "Academic year: 2025–26", number: 1 },
+    { text: "Academic session: 2026-27", number: 2, scanned: true },
+  ], isAcademicYearLine);
+  assert.deepEqual(evidence.pages.map(page => [page.number, page.lines[0]]), [
+    [1, "Academic year: 2025–26"],
+    [2, "Academic session: 2026-27"],
+  ]);
 });

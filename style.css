@@ -56,7 +56,14 @@ button.primary:hover { background: #153626; }
 .file-name:not(:empty) { margin-bottom: 8px; }
 .packet-card > button { font-size: .85rem; padding: 5px 9px; margin-bottom: 8px; }
 .packet-card:target { outline: 2px solid #257967; outline-offset: 2px; }
+.demo-evidence-link { display: block; margin-top: 5px; }
+.finding-evidence { background: #f2f5ef; border-left: 3px solid #688474; margin-top: 12px; padding: 0 12px 8px; scroll-margin-top: 16px; }
+.finding-evidence summary { border: 0; padding: 8px 0; font-size: .9rem; color: #204936; }
+.finding-evidence > div { margin-top: 10px; }
+.finding-evidence > div + div { border-top: 1px solid #c8d1c6; padding-top: 10px; }
+.finding-evidence blockquote { margin: 6px 0; padding: 6px 10px; background: white; border: 1px solid #dbe1d8; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+.page-preview summary { text-decoration: underline; }
+.page-preview canvas { margin-top: 4px; display: block; }
 @media (max-width: 720px) {
   .packet-overview ul:not([hidden]) { grid-template-columns: 1fr; gap: 4px; }
 }
-

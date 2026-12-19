@@ -10,6 +10,8 @@ Run `node serve.mjs` from this directory with Node.js 20 or newer, then open [th
 
 Choose **Run judge demo** to load all seven document slots. The demo includes a wrong-class marksheet, a receipt missing its academic year, and an unreadable bank scan. Choose **Try the corrected receipt** to replay the admission check with the field present.
 
+Select **See document evidence** on a class or academic-year finding to see the extracted line and its page. The page preview opens locally on request. When no reliable OCR line is available, the evidence panel identifies the check that could not be verified. A document heading shown for context is labeled separately from a matching line.
+
 [Judge guide](JUDGES.md) · [Baseline protocol and synthetic packets](evaluation/README.md)
 
 The review layout draws on the grouped statuses and clear correction actions in the [GOV.UK task list](https://design-system.service.gov.uk/components/task-list/) and [Primer ActionList](https://primer.style/product/components/action-list/guidelines/).
@@ -38,4 +40,3 @@ The original receipt examples use the PDF text layer. Use the packet checker for
 Run `node --test` to check field parsing, conflicting headings and years, and image-header handling. Use [the judge guide](JUDGES.md) for the browser checks.
 
 PDF.js 6.5.438 is bundled with its license in `vendor`. Its standard fonts carry their accompanying licenses. The packet OCR uses Tesseract.js 6.0.1, Tesseract.js Core 6.0.0, and the English 4.0.0 best integer data package. Their notices are in `vendor/ocr`. The scholarship rules belong to the Foundation. This demo is independent of the Foundation.
-
