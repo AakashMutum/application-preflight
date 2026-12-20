@@ -46,6 +46,24 @@ A scholarship packet can contain seven files and still have the wrong marksheet,
 
 [See the same review on mobile](docs/screenshots/mobile-review.png). All screenshots use bundled fictional files.
 
+## Why use it before submitting?
+
+| Tool or workflow | What it helps you do |
+| --- | --- |
+| [Foundation application site](https://azimpremjifoundation.org/what-we-do/education/azim-premji-scholarship/applications/) | Read the official requirements and submit the application. |
+| [National Scholarship Portal eligibility checker](https://scholarships.gov.in/scholarshipEligibility/) | Find schemes that match the details you enter. |
+| [Adobe Acrobat Compare Files](https://www.adobe.com/acrobat/features/compare-pdfs.html) | See what changed between two versions of a PDF. |
+| **Application Preflight** | Inspect a packet for one scholarship, catch supported mismatches across files, and trace a finding back to the exact document line and official requirement. Files are processed locally in the browser. |
+
+The useful difference is the evidence behind a specific next action. A PDF can be readable, the right size and in the right slot, yet contain a Class 12 heading where the packet calls for Class 10. Preflight shows the heading it read, links to the source requirement and lets the applicant replace the file. If OCR cannot verify the heading, the result stays in review. Both outcomes are documented in the [fixture replay](evaluation/VERIFICATION.md). The [human baseline](evaluation/README.md) is ready to measure time and defects caught. Participant results have yet to be collected.
+
+## How a finding is produced
+
+1. **Read the chosen file.** Check its actual format, published size range and, for images, dimensions.
+2. **Read the page.** Extract native PDF text when available and use local English OCR for images and sparse PDF pages.
+3. **Apply the slot rules.** Check explicit class and year labels and compare extracted applicant names across readable documents. For example, conflicting year values remain in review.
+4. **Show the evidence and correction.** The finding carries the extracted line, page number, an optional local preview and the linked requirement. Replacing the file reruns that slot.
+
 ## What has been verified
 
 | Check | Evidence |
@@ -104,3 +122,7 @@ The checker covers selected requirements for one scholarship cohort. Image authe
 OCR is limited to English and six scanned pages per PDF, within a 12-page inspection limit. The checker keeps no packet after reload. The [judge guide](JUDGES.md) documents how to reproduce the supported outcomes and where manual review matters.
 
 The review layout draws on the [GOV.UK task list](https://design-system.service.gov.uk/components/task-list/) and [Primer ActionList](https://primer.style/product/components/action-list/guidelines/). See the [third-party notices](THIRD-PARTY-NOTICES.md) for bundled components.
+
+## Project participation
+
+[Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security and document handling](SECURITY.md)
