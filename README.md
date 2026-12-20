@@ -126,3 +126,7 @@ The review layout draws on the [GOV.UK task list](https://design-system.service.
 ## Project participation
 
 [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security and document handling](SECURITY.md)
+
+## License
+
+Application Preflight code and documentation are available under the [MIT License](LICENSE). Bundled dependencies and related assets retain their own licenses. See the [third-party notices](THIRD-PARTY-NOTICES.md). The scholarship notice and document guide remain the Foundation's materials.
